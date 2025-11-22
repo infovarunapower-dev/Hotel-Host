@@ -1,0 +1,471 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Admin Dashboard - Hotel Portal</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Firebase v8 -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+  <style>
+    :root {
+      --blue: #2563eb;
+      --muted: #6b7280;
+      --bg: #f3f6fb;
+      --sidebar: #ffffff;
+    }
+    * { box-sizing: border-box }
+    body { font-family: Arial; margin:0; background:var(--bg); color:#111 }
+    header { background:var(--blue); color:#fff; padding:14px 20px; display:flex; align-items:center }
+    .title { font-size:18px; font-weight:700 }
+    .layout { display:flex; min-height:calc(100vh - 56px) }
+
+    /* sidebar */
+    .sidebar {
+      width:260px; background:var(--sidebar); padding:18px;
+      box-shadow:6px 0 20px rgba(0,0,0,0.06);
+      border-right:1px solid #eef2f7;
+    }
+    .sb-item {
+      padding:10px 12px; border-radius:8px;
+      margin-bottom:8px; cursor:pointer; color:#1f2937;
+    }
+    .sb-item:hover { background:#eef2ff }
+    .sb-item.active { background:var(--blue); color:#fff }
+
+    .wrap { flex:1; padding:20px }
+    .controls { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center }
+
+    .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap }
+    .tab { padding:10px 14px; border-radius:8px; background:#e6eefc; color:var(--blue); cursor:pointer }
+    .tab.active { background:var(--blue); color:#fff }
+
+    input[type=text], input[type=number], select, textarea {
+      padding:8px; border-radius:6px; border:1px solid #ddd;
+    }
+
+    /* table responsive */
+    .table-container { overflow-x:auto; width:100%; display:block; }
+    table {
+      width:100%; border-collapse:collapse;
+      background:#fff; border-radius:8px; overflow:hidden;
+      box-shadow:0 4px 12px rgba(0,0,0,0.04)
+    }
+    th,td {
+      padding:10px; border-bottom:1px solid #eee; text-align:left; vertical-align:middle
+    }
+    th { background:#fafbfd; color:var(--muted); font-weight:600 }
+
+    /* buttons */
+    .btn {
+      padding:6px 10px; border-radius:6px;
+      border:none; cursor:pointer; margin-left:6px
+    }
+    .btn.assign     { background:#10b981; color:#fff }
+    .btn.inprogress { background:#f59e0b; color:#fff }
+    .btn.complete   { background:#16a34a; color:#fff }
+    .btn.ignore     { background:#9ca3af; color:#fff }
+
+    .small { font-size:13px; color:var(--muted) }
+
+    /* status badges */
+    .status-tag {
+      padding:6px 8px; border-radius:6px;
+      font-weight:600; color:#fff; display:inline-block
+    }
+    .status-Pending      { background:#6b7280 }
+    .status-Assigned     { background:#2563eb }
+    .status-In-Progress  { background:#f59e0b }
+    .status-Completed    { background:#16a34a }
+    .status-Ignored      { background:#9ca3af }
+
+    .modal-backdrop {
+      position:fixed; inset:0; background:rgba(0,0,0,0.4);
+      display:none; align-items:center; justify-content:center;
+      z-index:2000
+    }
+    .modal {
+      background:#fff; padding:18px; border-radius:10px;
+      max-width:520px; width:100%;
+      box-shadow:0 12px 30px rgba(0,0,0,0.12)
+    }
+
+    @media(max-width:900px){
+      .layout { flex-direction:column }
+      .sidebar {
+        width:100%; display:flex; overflow:auto; gap:8px
+      }
+    }
+  </style>
+</head>
+
+<body>
+<header>
+  <div style="width:100%;display:flex;align-items:center">
+    <div class="title">Admin Dashboard</div>
+
+    <div class="small" style="margin-left:auto;display:flex;gap:10px;">
+      Admin Panel
+      <a href="index.html" style="color:#fff;text-decoration:underline;">Home</a>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <aside class="sidebar">
+    <h3>ADMIN MENU</h3>
+
+    <div class="sb-item active" data-action="dashboard">📋 Dashboard</div>
+    <div class="sb-item" data-action="assignments">🧾 Assignments</div>
+    <div class="sb-item" data-action="add-staff">➕ Add Staff</div>
+    <div class="sb-item" data-action="add-food">🍽 Add Food Menu</div>
+
+    <div style="height:1px;background:#eef2f7;margin:12px 0"></div>
+
+    <div class="sb-item" id="logoutBtn">🔒 Logout</div>
+
+    <div class="small" id="statsArea" style="margin-top:16px;">
+      Requests: 0 · In Progress: 0 · Ignored: 0
+    </div>
+  </aside>
+
+  <main class="wrap">
+
+    <!-- Top Controls -->
+    <div class="controls">
+      <div class="tabs">
+        <div class="tab active" data-cat="all">All</div>
+        <div class="tab" data-cat="Housekeeping">🧹 Housekeeping</div>
+        <div class="tab" data-cat="Travel">🚗 Travel</div>
+        <div class="tab" data-cat="Food">🍽 Food</div>
+      </div>
+
+      <input type="text" id="searchInput" placeholder="Search..." style="flex:1">
+
+      <select id="filterStatus">
+        <option value="">All Status</option>
+        <option value="Pending">Pending</option>
+        <option value="In Progress">In Progress</option>
+        <option value="Completed">Completed</option>
+        <option value="Ignored">Ignored</option>
+      </select>
+
+      <select id="staffFilter"><option value="">All Staff</option></select>
+
+      <!-- Export -->
+      <button id="exportCsvBtn" class="btn" style="background:#111;color:#fff">Export CSV</button>
+    </div>
+
+    <!-- Table -->
+    <div class="table-container">
+      <table id="reqTable">
+        <thead>
+          <tr>
+            <th>#</th><th>Category</th><th>Service</th>
+            <th>Guest</th><th>Room</th><th>Time</th>
+            <th>Status</th><th>Action</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+  </main>
+</div>
+
+<!-- MODAL -->
+<div id="modalBackdrop" class="modal-backdrop">
+  <div id="modalContent" class="modal"></div>
+</div>
+
+<!-- FIREBASE CONFIG -->
+<script>
+var firebaseConfig = {
+  apiKey: "AIzaSyDpSKRN8iYOosANJXLYnxvfILXYmtRgq5Q",
+  authDomain: "hotel-management-93d66.firebaseapp.com",
+  databaseURL: "https://hotel-management-93d66-default-rtdb.firebaseio.com",
+  projectId: "hotel-management-93d66",
+  storageBucket: "hotel-management-93d66.firebasestorage.app",
+  messagingSenderId: "937368960990",
+  appId: "1:937368960990:web:9e6425dfcc63f96844e74f",
+  measurementId: "G-HXSL6D5GEV"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let requestsCache = {};
+let staffCache = [];
+
+function getStaff(){
+  if(!localStorage.getItem('staffList')){
+    localStorage.setItem('staffList', JSON.stringify(['Raj','Kumar','Sita']));
+  }
+  return JSON.parse(localStorage.getItem('staffList'));
+}
+function populateStaffFilter(){
+  const s = getStaff();
+  $('staffFilter').innerHTML =
+    '<option value="">All Staff</option>' +
+    s.map(x=>`<option value="${x}">${x}</option>`).join('');
+}
+populateStaffFilter();
+
+/* REALTIME LISTENER */
+function setupRealtime(){
+  db.ref('requests').on('value', snapshot=>{
+    requestsCache = snapshot.val() || {};
+    render();
+    updateStats();
+  });
+}
+setupRealtime();
+
+/* RENDER TABLE */
+function statusTag(s){
+  return `<span class="status-tag status-${s.replace(/ /g,'-')}">${s}</span>`;
+}
+
+function render(){
+  const tbody = document.querySelector('#reqTable tbody');
+  tbody.innerHTML = "";
+
+  const arr = Object.keys(requestsCache).map(id => ({ id, ...requestsCache[id] }));
+  const search = $('searchInput').value.toLowerCase();
+  const sFilter = $('filterStatus').value;
+  const stFilter = $('staffFilter').value;
+  const activeTab = document.querySelector('.tab.active').dataset.cat;
+
+  const out = arr.filter(r=>{
+    if(activeTab !== 'all' && r.type !== activeTab) return false;
+    if(sFilter && r.status !== sFilter) return false;
+    if(stFilter && (r.assigned_to||'') !== stFilter) return false;
+
+    if(search){
+      const t = (r.name||'')+" "+(r.service||'')+" "+(r.room||'');
+      if(!t.toLowerCase().includes(search)) return false;
+    }
+    return true;
+  });
+
+  out.sort((a,b)=> (b.created_at||'').localeCompare(a.created_at||''));
+
+  out.forEach((r,i)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${i+1}</td>
+      <td>${r.type}</td>
+      <td>${r.service}</td>
+      <td>${r.name}</td>
+      <td>${r.room}</td>
+      <td>${new Date(r.created_at).toLocaleString()}</td>
+      <td>${statusTag(r.status)}</td>
+      <td>
+        <select class="select-staff" data-id="${r.id}">
+          <option value="">Assign staff</option>
+          ${getStaff().map(s=>`<option value="${s}" ${r.assigned_to===s?'selected':''}>${s}</option>`).join('')}
+        </select>
+
+        <button class="btn assign" data-assign="${r.id}">Accept</button>
+        <button class="btn complete" data-complete="${r.id}">Complete</button>
+        <button class="btn ignore" data-ignore="${r.id}">Ignore</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+/* UPDATE STATS */
+function updateStats(){
+  const arr = Object.values(requestsCache);
+  const total = arr.length;
+  const inprog = arr.filter(r=>r.status==="In Progress").length;
+  const ignored = arr.filter(r=>r.status==="Ignored").length;
+  $('statsArea').textContent =
+    `Requests: ${total} · In Progress: ${inprog} · Ignored: ${ignored}`;
+}
+
+/* ACTION HANDLERS */
+document.addEventListener('click', e=>{
+  const el = e.target;
+
+  // Accept = auto "In Progress"
+  if(el.dataset.assign){
+    const id = el.dataset.assign;
+    const sel = document.querySelector(`select[data-id="${id}"]`);
+    const staff = sel.value;
+    if(!staff) return alert("Select staff first!");
+
+    db.ref('requests/'+id).update({
+      status: "In Progress",
+      assigned_to: staff,
+      updated_at: new Date().toISOString()
+    });
+
+    return;
+  }
+
+  // Complete
+  if(el.dataset.complete){
+    const id = el.dataset.complete;
+    if(!confirm("Mark as completed?")) return;
+    db.ref('requests/'+id).update({
+      status: "Completed",
+      updated_at: new Date().toISOString()
+    });
+    return;
+  }
+
+  // Ignore
+  if(el.dataset.ignore){
+    const id = el.dataset.ignore;
+    if(!confirm("Ignore request?")) return;
+    db.ref('requests/'+id).update({
+      status:"Ignored",
+      updated_at:new Date().toISOString()
+    });
+    return;
+  }
+});
+
+/* FILTERS */
+$('tabs').onclick = e=>{
+  if(!e.target.classList.contains('tab')) return;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  e.target.classList.add('active');
+  render();
+};
+$('searchInput').oninput = render;
+$('filterStatus').onchange = render;
+$('staffFilter').onchange = render;
+
+/* ADD STAFF */
+function openAddStaff(){
+  openModal(`
+    <h3>Add Staff</h3>
+    <input id="newStaff" placeholder="Name" class="border p-2 w-full mb-3">
+    <div style="text-align:right">
+      <button onclick="closeModal()" class="btn ignore">Cancel</button>
+      <button onclick="saveStaff()" class="btn assign">Add</button>
+    </div>
+  `);
+}
+function saveStaff(){
+  const val = $('newStaff').value.trim();
+  if(!val) return;
+  const s = getStaff();
+  if(s.includes(val)) return alert("Already exists");
+  s.push(val);
+  localStorage.setItem('staffList', JSON.stringify(s));
+  populateStaffFilter();
+  closeModal();
+}
+
+function openAddFood(){
+  openModal(`
+    <h3>Add Food Item</h3>
+    <input id="fcat" placeholder="Category" class="border p-2 w-full mb-2">
+    <input id="fname" placeholder="Item name" class="border p-2 w-full mb-2">
+    <input id="fprice" type="number" placeholder="Price" class="border p-2 w-full mb-3">
+    <div style="text-align:right">
+      <button onclick="closeModal()" class="btn ignore">Cancel</button>
+      <button onclick="saveFood()" class="btn assign">Add</button>
+    </div>
+  `);
+}
+function saveFood(){
+  const cat = $('fcat').value.trim();
+  const name = $('fname').value.trim();
+  const price = $('fprice').value.trim();
+
+  if(!cat||!name||!price) return alert("Fill all fields");
+
+  db.ref('foodMenu').once('value').then(snap=>{
+    let menu = snap.val() || {};
+    if(!menu[cat]) menu[cat] = [];
+    menu[cat].push({name, price});
+    return db.ref('foodMenu').set(menu);
+  }).then(()=>{
+    closeModal();
+    alert("Food added!");
+  });
+}
+
+/* SETTINGS */
+function openSettings(){
+  openModal(`
+    <h3>Settings</h3>
+    <p class="small">Not implemented yet</p>
+    <div style="text-align:right">
+      <button onclick="closeModal()" class="btn assign">OK</button>
+    </div>
+  `);
+}
+
+/* MODAL */
+function openModal(html){
+  $('modalContent').innerHTML = html;
+  $('modalBackdrop').style.display = "flex";
+}
+function closeModal(){
+  $('modalBackdrop').style.display = "none";
+  $('modalContent').innerHTML = "";
+}
+$('modalBackdrop').onclick = e=>{
+  if(e.target === $('modalBackdrop')) closeModal();
+};
+
+/* SIDEBAR */
+document.querySelectorAll('.sb-item').forEach(i=>{
+  i.onclick = ()=>{
+    document.querySelectorAll('.sb-item').forEach(x=>x.classList.remove('active'));
+    i.classList.add('active');
+
+    if(i.dataset.action === "add-staff") openAddStaff();
+    else if(i.dataset.action === "add-food") openAddFood();
+    else if(i.dataset.action === "settings") openSettings();
+  };
+});
+
+/* EXPORT CSV */
+$('exportCsvBtn').onclick = ()=>{
+  const arr = Object.keys(requestsCache).map(id => ({ id, ...requestsCache[id] }));
+  if(!arr.length) return alert("Nothing to export");
+
+  const header = [
+    "id","type","service","name","room","details",
+    "status","assigned_to","created_at","updated_at"
+  ];
+
+  const rows = arr.map(r =>
+    header.map(h => `"${String(r[h]||"").replace(/"/g,'""')}"`).join(",")
+  );
+
+  const csv = [header.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "requests_export.csv";
+  a.click();
+
+  URL.revokeObjectURL(url);
+};
+
+/* LOGOUT */
+$('logoutBtn').onclick = ()=>{
+  localStorage.removeItem("adminAuth");
+  location.href = "login.html";
+};
+</script>
+
+</body>
+</html>
